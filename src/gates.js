@@ -15,3 +15,4 @@ function snm(M,G){ const a=unityPts(M,G); if(a.length!==2*(M-1)) return {ok:fals
 function chainTrial(M,G,N,sig,sOff,gauss){ const lv=M===2?[0,1]:[0,0.5,1]; let k=(Math.random()*M)|0, v=lv[k];
   for(let s=0;s<N;s++){ const off=sOff*gauss(); v=vtc(M,G,Math.min(1.2,Math.max(-0.2,v+sig*gauss()+off))); k=M-1-k;
     const dec=M===2?(v>0.5?1:0):(v<0.25?0:v>0.75?2:1); if(dec!==k) return s+1; } return 0; }
+
