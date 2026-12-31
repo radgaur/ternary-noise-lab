@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ternary Noise Lab</title>
+<meta name="claude:search" content="Interactive simulator comparing binary and balanced ternary (three-level) signalling under electrical noise. Set noise, wire loss and swing, predict the winner, then see bit error rates, eye diagrams, gate energy and an error-checked ternary bus. Also known as a PAM-3 versus NRZ link calculator.">
 <meta name="claude:search" content="An interactive lab that compares binary and three-level (balanced ternary) signalling and logic gates through electrical noise, channel loss and on-chip capacitor noise. Sliders set temperature, resistance, bit rate, amplifier noise, interference, loss and swing. A verdict table shows which system needs less swing under four fairness rules and asks you to predict first. Tabs hold a win map, loss curve, eye diagrams, noise diagnosis, a margin translator, self-checks and a copyable run record.">
 <style>
 :root{--bg:#f3f4f1;--panel:#fff;--ink:#16201e;--muted:#5d6b69;--line:#dbe1dd;--bin:#1c5fc2;--ter:#c2540a;--bad:#c0262d;--ok:#1b7a4b;--soft:#eceeea;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -71,6 +72,8 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
 .cl{margin:6px 0 0;padding-left:20px;font-size:13px}.cl .f{color:var(--bad)}
 .eq{font-family:var(--mono);font-size:12.5px;background:var(--soft);padding:8px 10px;border-radius:6px;overflow-x:auto;white-space:pre}
 .body{font-size:14px;display:flex;flex-direction:column;gap:8px}.body ul{margin:0;padding-left:20px}
+#o-ch{display:grid;grid-template-columns:repeat(3,1fr)}
+@media(max-width:920px){.rules,.seg{flex-wrap:wrap}.seg{max-width:100%}#o-ch{grid-template-columns:1fr}.vtwrap{overflow-x:auto}.tabs{overflow-x:auto;max-width:100%}main,main>*{min-width:0}#p-chip .card{overflow-x:auto}}
 </style>
 </head>
 <body>
@@ -83,8 +86,8 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
 <main class="grid">
   <section id="controls" aria-label="Controls">
     <details class="grp" open><summary>Wire and receiver</summary><div class="in" id="c-phys"></div></details>
-    <details class="grp" open><summary>Channel loss</summary><div class="in" id="c-chan"><div class="cap" style="margin:0 0 8px">Loss in dB = skin × √f + dielectric × f, with f in GHz at half the symbol rate.</div></div></details>
-    <details class="grp" open><summary>Signal and goal</summary><div class="in" id="c-sig"></div><div class="in"><div class="opt"><span>Ternary bit packing (equal bit rate rules)</span><div class="seg" id="o-code"><button data-v="ideal" aria-pressed="true">Ideal log₂3 bits</button><button data-v="3b2t" aria-pressed="false">3 bits in 2 trits</button></div></div></div></details>
+    <details class="grp" open><summary>Channel loss</summary><div class="in" id="c-chan"><div class="cap" style="margin:0 0 8px">Loss in dB = skin × √f + dielectric × f, with f in GHz. The full wire models use every frequency.</div></div></details>
+    <details class="grp" open><summary>Signal and goal</summary><div class="in" id="c-sig"></div><div class="in"><div class="opt"><span>Ternary bit packing (links and gates)</span><div class="seg" id="o-code"><button data-v="3b2t" aria-pressed="true">3 bits in 2 trits</button><button data-v="ideal" aria-pressed="false">Ideal log₂3 (limit only)</button></div></div></div></details>
   </section>
 
   <div style="min-width:0">
@@ -93,6 +96,7 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
       <div class="opt"><span>Rate rule</span><div class="seg" id="o-rate"><button data-v="bit" aria-pressed="true">Equal bit rate</button><button data-v="sym" aria-pressed="false">Equal symbol rate</button></div></div>
       <div class="opt"><span>Second system</span><div class="seg" id="o-mt"><button data-v="3" aria-pressed="true">3 levels</button><button data-v="4" aria-pressed="false">4 (PAM-4)</button></div></div>
       <div class="opt"><span>Noise bandwidth</span><div class="seg" id="o-bw"><button data-v="sym" aria-pressed="true">Follows rate</button><button data-v="fixed" aria-pressed="false">Held at binary's</button></div></div>
+      <div class="opt" style="grid-column:1/-1"><span>Wire and receiver model</span><div class="seg" id="o-ch"><button data-v="ffe" aria-pressed="true">Full wire, linear equaliser</button><button data-v="dfe" aria-pressed="false">Full wire, ideal DFE</button><button data-v="one" aria-pressed="false">One frequency (v0.5)</button></div></div>
     </div>
     <div class="status" aria-live="off">
       <div class="chip b"><b>Binary</b><span class="v" id="st-b">-</span><span class="pill ok" id="sp-b">-</span></div>
@@ -126,10 +130,10 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
 
     <section class="panel" id="p-diagnose">
       <div class="two">
-        <div class="card sysc b"><h3>Binary</h3><div class="sub">2 levels, 1 bit per symbol</div><div class="big" id="b-ser">-</div><div class="sub">Symbol error rate (theory)</div>
-          <dl class="kv"><dt>Total noise σ at receiver</dt><dd id="b-sigma">-</dd><dt>Margin to threshold</dt><dd id="b-margin">-</dd><dt>Measured in simulation</dt><dd id="b-meas">-</dd><dt>Channel gain at Nyquist</dt><dd id="b-gain">-</dd><dt>Information throughput</dt><dd id="b-thr">-</dd><dt>Noise bandwidth</dt><dd id="b-bw">-</dd></dl></div>
-        <div class="card sysc t"><h3 id="t-name">Balanced ternary</h3><div class="sub" id="t-sub">3 levels</div><div class="big" id="t-ser">-</div><div class="sub">Symbol error rate (theory)</div>
-          <dl class="kv"><dt>Total noise σ at receiver</dt><dd id="t-sigma">-</dd><dt>Margin to threshold</dt><dd id="t-margin">-</dd><dt>Measured in simulation</dt><dd id="t-meas">-</dd><dt>Channel gain at Nyquist</dt><dd id="t-gain">-</dd><dt>Information throughput</dt><dd id="t-thr">-</dd><dt>Noise bandwidth</dt><dd id="t-bw">-</dd></dl></div>
+        <div class="card sysc b"><h3>Binary</h3><div class="sub">2 levels, 1 bit per symbol</div><div class="big" id="b-ser">-</div><div class="sub" id="b-lab">Bit error rate (theory)</div>
+          <dl class="kv"><dt>Total noise σ at receiver</dt><dd id="b-sigma">-</dd><dt>Margin to threshold</dt><dd id="b-margin">-</dd><dt>Measured in simulation</dt><dd id="b-meas">-</dd><dt>Effective gain after receiver</dt><dd id="b-gain">-</dd><dt>Information throughput</dt><dd id="b-thr">-</dd><dt>Noise bandwidth</dt><dd id="b-bw">-</dd></dl></div>
+        <div class="card sysc t"><h3 id="t-name">Balanced ternary</h3><div class="sub" id="t-sub">3 levels</div><div class="big" id="t-ser">-</div><div class="sub" id="t-lab">Bit error rate (theory)</div>
+          <dl class="kv"><dt>Total noise σ at receiver</dt><dd id="t-sigma">-</dd><dt>Margin to threshold</dt><dd id="t-margin">-</dd><dt>Measured in simulation</dt><dd id="t-meas">-</dd><dt>Effective gain after receiver</dt><dd id="t-gain">-</dd><dt>Information throughput</dt><dd id="t-thr">-</dd><dt>Noise bandwidth</dt><dd id="t-bw">-</dd></dl></div>
       </div>
       <div class="card fix"><h2>What is limiting you, and which knob helps most</h2><div class="head" id="fix-head">-</div>
         <div class="two">
@@ -143,7 +147,7 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
     <section class="panel" id="p-waves">
       <div class="card"><div class="vhead"><h2 style="margin:0">Eye diagrams</h2><button class="small" id="live" type="button" aria-pressed="true">Live: on</button></div>
         <div class="two"><div><canvas id="eye-b" height="210"></canvas><div class="cap">Binary</div></div><div><canvas id="eye-t" height="210"></canvas><div class="cap" id="eye-tc">-</div></div></div>
-        <div class="cap">Density of many random symbol transitions at the receiver. The vertical spread is your noise. Each column adds independent Gaussian noise of your current σ to a smooth symbol transition. The eye opening at the centre (dashed thresholds) is what the decision sees. No jitter or intersymbol interference is modelled.</div></div>
+        <div class="cap">Density of many random symbol transitions at the receiver. The vertical spread is your noise. Each column adds independent Gaussian noise of your current σ to a smooth symbol transition. The eye opening at the centre (dashed thresholds) is what the decision sees. The picture shows the signal after the equaliser. Jitter is not modelled.</div></div>
       <div class="card"><h2>Received signal (scrolling) and where samples land</h2>
         <div class="two"><div><canvas id="sc-b" height="170"></canvas></div><div><canvas id="sc-t" height="170"></canvas></div>
           <div><canvas id="hi-b" height="170"></canvas></div><div><canvas id="hi-t" height="170"></canvas></div></div>
@@ -160,14 +164,18 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
         <div class="two"><div id="c-energy"></div><div>
           <div class="opt"><span>Margin used for errors</span><div class="seg" id="o-nm"><button data-v="gap" aria-pressed="true">Switching gap (Monte Carlo-verified)</button><button data-v="snm" aria-pressed="false">Static noise margin (conservative)</button></div></div>
           <div class="opt"><span>Ternary middle level charged from</span><div class="seg" id="o-rail"><button data-v="single" aria-pressed="true">The VDD rail</button><button data-v="dual" aria-pressed="false">A separate VDD/2 rail</button></div></div>
-          <div class="cap">Energy is what the supply delivers for random data: charging a node from one level up to a higher one through a rail at voltage Vr draws C × ΔV × Vr; discharging draws nothing. Binary averages C·VDD²/4 per decision; ternary 2/9 C·VDD² (one rail) or 7/36 C·VDD² (two rails). Static current flows while a ternary gate holds the middle level (a third of the time).</div></div></div></div>
+          <div class="cap">Energy is what the supply delivers for random data: charging a node from one level up to a higher one through a rail at voltage Vr draws C × ΔV × Vr; discharging draws nothing. Binary averages C·VDD²/4 per decision. Ternary with 3 bits in 2 trits uses the middle level 1/4 of the time and averages 0.234 C·VDD² (one rail) or 0.211 C·VDD² (two rails) on parallel wires. Static current flows while a ternary gate holds the middle level.</div></div></div></div>
       <div class="card" id="chip-gate"><h2>Predict first</h2>
         <p style="margin:0 0 10px">At <b>equal energy per bit of information</b>, which gate type makes fewer errors per bit? Decide before looking.</p>
         <div class="pred"><button type="button" data-v="b">Binary</button><button type="button" data-v="t">Balanced ternary</button><button type="button" data-v="s">About the same</button></div></div>
       <div id="chip-res" hidden class="chipres">
         <div class="verdict" id="chip-verdict"></div>
         <div class="card"><h2>Errors per bit vs energy per bit</h2><canvas id="chipc" height="320"></canvas>
-          <div class="cap">Each curve sweeps the supply voltage. Energy per bit = supply energy per decision (Phase 3 model below the controls) ÷ bits per decision, in units of kT. Solid: your capacitance. Dashed: 10× smaller and 10× larger. Errors per bit = errors per decision ÷ bits per decision. Dots: your current VDD. Dashed line: Kish (2004) estimate of about 70 kT per bit for low-error binary operation.</div></div>
+          <div class="cap">Each curve sweeps the supply voltage. Energy per bit = supply energy per decision (Phase 3 model below the controls) ÷ bits per decision, in units of kT. Solid: your capacitance. Dashed: 10× smaller and 10× larger. With 3 bits in 2 trits, bit errors are counted from the actual table: 22/24 × Q(margin/σ). Dots: your current VDD. Dashed line: Kish (2004) estimate of about 70 kT per bit for low-error binary operation.</div></div>
+        <div class="card"><h2>On wires: check which trits are zero, then resend</h2>
+          <p class="cap" style="margin:0 0 8px">64 data wires, 8 check wires that use only the outer levels, and 1 resend wire, at your VDD and noise. Thermal noise and mismatch count as independent per wire; supply noise is shared by all wires. Mismatch is averaged over many chips.</p>
+          <div class="vtwrap"><table class="vt"><thead><tr><th>Bus</th><th>Bit error rate</th><th>Energy per bit (kT)</th><th>Bits per wire</th><th>Words resent</th></tr></thead><tbody id="bus-tb"></tbody></table></div>
+          <div class="cap" id="bus-r"></div><div class="cap">Checker circuit energy is left out. The error formula counts 4-wire error patterns, so it is too low when many words are resent.</div></div>
         <div class="two">
           <div class="card sysc b"><h3>Binary gate</h3><dl class="kv" id="cb"></dl></div>
           <div class="card sysc t"><h3>Ternary gate</h3><dl class="kv" id="ct"></dl></div></div>
@@ -178,7 +186,7 @@ canvas{width:100%;display:block;border-radius:8px;background:var(--soft)}
           <div class="chk" style="margin-top:10px"><button class="small" id="mc-run" type="button">Run chain Monte Carlo</button><span class="cap" id="mc-out" style="margin:0"></span></div>
           <div class="cap">The Monte Carlo is the ground truth for this model. In tests, per-stage errors followed the switching-gap formula, not the SNM one, and low-gain chains failed several times more often than independent stages predict, because weak gates do not fully restore the signal.</div></div>
         <div class="card"><h2>Node noise budget (same node for both)</h2><div class="bar" id="chip-bar"></div><table class="nt" id="chip-nt"></table>
-          <div class="cap">Model limits: switching energy for random data plus an optional ternary static current; no leakage in binary gates, no short-circuit current; Gaussian noise; by default errors use the gap to the switching point (verified by the chain Monte Carlo for three gate shapes); the SNM mode is a pessimistic bound. Weak gates fail more in chains than either formula says: see the chain Monte Carlo below. Published static margins: about 85% (binary) and 59% (ternary) of the ideal margin for one reconfigurable inverter measured at 6 V; set the sliders to match a gate you cite.</div></div>
+          <div class="cap">Model limits: switching energy for random data plus an optional ternary static current; no leakage in binary gates, no short-circuit current; Gaussian noise; the main error rate averages over many chips, so a few badly mismatched gates can dominate it; by default errors use the gap to the switching point (verified by the chain Monte Carlo for three gate shapes); the SNM mode is a pessimistic bound. Weak gates fail more in chains than either formula says: see the chain Monte Carlo below. Published static margins: about 85% (binary) and 59% (ternary) for one reconfigurable inverter measured at 6 V; set the sliders to match a gate you cite.</div></div>
       </div>
     </section>
     <section class="panel" id="p-tools">
@@ -197,19 +205,23 @@ Shot noise:         σ_shot = R √(2 q I B)          q = 1.602177e-19 C
 Amplifier:          σ_amp  = e_n √B                e_n in V/√Hz
 Interference:       σ_int  = k_i × (transmitted peak-to-peak swing), not reduced by loss
 Total:              σ = √(σ_th² + σ_shot² + σ_amp² + σ_int²)
-Noise bandwidth:    B = symbol rate / 2 (or binary's, when held)
-Channel gain:       g = 10^(−(a √f + b f)/20),  f = symbol rate / 2 in GHz
+Noise bandwidth:    B = symbol rate / 2
+Wire loss:          10^(−(a √f + b f)/20) at every frequency f in GHz
+Receiver:           Γ(f) = SNR without loss × wire gain folded at the symbol rate
+  linear equaliser: SNR = 1 / mean[1/(1+Γ)] − 1      ideal DFE: SNR = exp(mean[ln(1+Γ)]) − 1
+  one frequency:    SNR = SNR without loss × gain² at symbol rate / 2 (v0.5 shortcut)
 M levels, received spacing d = δ·V·g:
-  margin x = d / (2σ),   SER = [2(M−1)/M] · Q(x),   Q(x) = ½ erfc(x/√2)
-  peak swing: δ = 1/(M−1).  equal average power: δ = √(3/(M²−1))
-Required swing:     V = 2 x* σ0 / √(δ²g² − 4 x*² k_i² α²),  x* = Q⁻¹(target / factor)
-Information rate:   exact mutual information of the hard-decision channel, uniform input
+  margin x = d / (2σ),   Q(x) = ½ erfc(x/√2)
+  bit error rate: binary Q(x);  3 bits in 2 trits (22/24) Q(x), counted from the table;  PAM-4 with Gray code 0.75 Q(x)
+  peak swing: δ = 1/(M−1).  equal average power: δ = 1/(2√v), v = mean square level (3/4 for 3 bits in 2 trits)
+Required swing:     V = σ0 √(S / (δ²v − S k_i² α²)),  S = lossless SNR that gives x* = Q⁻¹(target / factor)
+Information rate:   exact mutual information of the hard-decision channel, with the level use of the chosen packing
 Margin translator:  p = Q(NM / σ),   chain failure = 1 − (1 − p)^N</div>
 <div>Equal bit rate: more levels need fewer symbols per second, so less bandwidth, less loss and less thermal noise. Equal symbol rate: more levels carry more bits in the same bandwidth. Equal peak swing: every system spans the same total voltage. Equal average power: signals are scaled to the power of binary ±V/2.</div>
 <div>Textbook check: with noise bandwidth held fixed and no interference, 4 levels need less swing than 2 levels only if the loss falls by more than about 20·log₁₀(3) = 9.54 dB between the two Nyquist frequencies. The self-checks reproduce that.</div></div></details>
       <details class="card"><summary><b>What this model includes and leaves out</b></summary><div class="body" style="margin-top:10px"><ul>
-        <li><b>Included:</b> Johnson, shot and amplifier noise; interference proportional to the transmitted swing; white Gaussian noise; loss at the Nyquist frequency; ideal threshold detection; equally likely symbols.</li>
-        <li><b>Left out:</b> intersymbol interference and equalisation, 1/f noise, jitter, non-Gaussian tails. The "3 bits in 2 trits" option only sets the ternary symbol rate (1.5 bits per symbol); the code's bit mapping and its effect on bit errors are not modelled. Logic gates and transistor mismatch appear only in tab 6, not in the link model.</li>
+        <li><b>Included:</b> Johnson, shot and amplifier noise; interference proportional to the transmitted swing; white Gaussian noise; loss at every frequency with intersymbol interference and a receiver equaliser; ideal threshold detection; the real 3-bit table and its uneven level use; on chip, shared supply noise and fixed mismatch.</li>
+        <li><b>Left out:</b> 1/f noise, jitter, reflections, transmitter equalisation, wrong decisions fed back in the DFE (about 2 times more errors in our test), non-Gaussian tails. The full wire model is a textbook limit, not a specific receiver.</li>
         <li><b>Not noise-based logic.</b> Here the third state is a voltage level. In instantaneous noise-based logic the third value is a product of random waves and errors behave differently.</li>
         <li>Results are about this model, not measurements of a chip.</li></ul></div></details>
     </section>
@@ -228,10 +240,29 @@ const _qi=new Map();
 function Qinv(p){ if(p>=0.5) return 0; const c=_qi.get(p); if(c!==undefined) return c; let lo=0,hi=40; for(let i=0;i<56;i++){const m=(lo+hi)/2; if(Qf(m)>p) lo=m; else hi=m;} const r=(lo+hi)/2; if(_qi.size>200) _qi.clear(); _qi.set(p,r); return r; }
 // Geometry of an M-level PAM signal. V = binary peak-to-peak swing.
 // delta = level spacing / V, alpha = peak-to-peak / V, factor = 2(M-1)/M.
-function geom(M,power){
-  const delta = power==='avg' ? Math.sqrt(3/(M*M-1)) : 1/(M-1);
-  return {M, delta, alpha:(M-1)*delta, factor:2*(M-1)/M, bits:Math.log2(M)};
+// code '3b2t': 3 bits on 2 trits, pair (0,0) unused. Outer levels are then used 3/8 of the time each and the middle 1/4.
+const MAP=[[0,0],[0,1],[1,0],[0,2],[2,1],[2,2],[2,0],[1,2]];   // MAP[bits] = trit pair (0,1,2 = low, middle, high); neighbours differ by one bit
+const UNMAP=(()=>{const u=new Array(9).fill(0); MAP.forEach(([a,b],k)=>u[3*a+b]=k); return u;})();   // unused pair (1,1) is read as 000
+const POP=k=>{let c=0; while(k){c+=k&1;k>>=1;} return c;}, GRAY4=[0,1,3,2];
+// bit errors per bit, in units of Q(x), counted over every one-level error of the table
+const BER3=(()=>{let c=0; MAP.forEach(([a,b],k)=>{for(const [p,q] of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]) if(p>=0&&p<3&&q>=0&&q<3) c+=POP(k^UNMAP[3*p+q]);}); return c/24;})();
+function geom(M,power,code){
+  const pk=M===3&&code==='3b2t', v=pk?0.75:(M*M-1)/12;                       // v = mean square level, in level spacings
+  const delta = power==='avg' ? Math.sqrt(0.25/v) : 1/(M-1);
+  const serF=pk?1.25:2*(M-1)/M, factor=pk?BER3:(M===4?0.75:serF);            // factor: bit errors per bit (ideal ternary has no bit table: symbol errors)
+  const P=pk?[3/8,1/4,3/8]:new Array(M).fill(1/M);
+  return {M,delta,alpha:(M-1)*delta,v,P,serF,factor,isBER:M!==3||pk,bits:pk?1.5:Math.log2(M)};
 }
+// Folded power gain of the wire (rectangular pulse, loss at every frequency), sampled over half the symbol rate.
+const _fc=new Map(), NF=160;
+function fold(Rs,la,lb){ const key=Rs+'|'+la+'|'+lb, c=_fc.get(key); if(c) return c; const F=new Float64Array(NF);
+  for(let i=0;i<NF;i++){ const v=(i+0.5)/NF*0.5; let a=0; for(let k=-8;k<=8;k++){ const w=Math.abs(v+k), f=w*Rs/1e9, z=Math.PI*w, q=z<1e-9?1:Math.sin(z)/z; a+=q*q*Math.pow(10,-(la*Math.sqrt(f)+lb*f)/10); } F[i]=a; }
+  if(_fc.size>600) _fc.clear(); _fc.set(key,F); return F; }
+// Signal-to-noise ratio after the receiver, from the ratio s0 it would have on a lossless wire.
+function snrOut(s0,F,ch){ let a=0; if(ch==='dfe'){ for(const g of F) a+=Math.log1p(s0*g); return Math.expm1(a/NF); } for(const g of F) a+=1/(1+s0*g); return NF/a-1; }
+const _sc=new Map();
+function s0For(snr,Rs,p){ if(!p.ch||p.ch==='one') return snr/Math.pow(lossGain(Rs,p),2); const key=[snr,Rs,p.la,p.lb,p.ch].join('|'), c=_sc.get(key); if(c!==undefined) return c;
+  const F=fold(Rs,p.la,p.lb); let lo=0,hi=60; for(let i=0;i<48;i++){const m=(lo+hi)/2; if(snrOut(Math.exp(m),F,p.ch)<snr) lo=m; else hi=m;} const r=Math.exp((lo+hi)/2); if(_sc.size>2000) _sc.clear(); _sc.set(key,r); return r; }
 function lossGain(Rs,p){ const fN=Rs/2e9; return Math.pow(10,-(p.la*Math.sqrt(fN)+p.lb*fN)/20); }
 function noiseParts(B,p,vppTx){
   const th=Math.sqrt(4*KB*p.T*p.R*B), shot=p.R*Math.sqrt(2*QE*p.I*B), amp=p.en*1e-9*Math.sqrt(B), int=p.ki*vppTx;
@@ -249,19 +280,21 @@ function infoRate(M,x){
   let hy=0; for(const q of py) hy+=hx(q);
   return Math.max(0,hy-hyx);
 }
-// Swing needed for the target error rate, given receive gain g.
-function reqSwing(p,g0,B,gain){
-  const n=noiseParts(B,p,0), s0=Math.sqrt(n.th*n.th+n.shot*n.shot+n.amp*n.amp);
-  const xs=Qinv(Math.pow(10,-p.tgt)/g0.factor), a=g0.delta*gain;
-  const disc=a*a-4*xs*xs*p.ki*p.ki*g0.alpha*g0.alpha;
-  return {xs, Vreq: disc>0 ? 2*xs*s0/Math.sqrt(disc) : Infinity, kmax: a/(2*xs*g0.alpha)};
-}
+// Information per trit for 3 bits on 2 trits (8 equally likely pairs, hard decisions).
+function infoPair(x){ if(!(x>1e-9)) return 0; const s=1/(2*x), W=[0,1,2].map(i=>[0,1,2].map(j=>Math.max(0,QQ(j===0?-Infinity:(j-0.5-i)/s)-QQ(j===2?Infinity:(j+0.5-i)/s))));
+  const py=new Array(9).fill(0); let hyx=0; for(const [a,b] of MAP) for(let c=0;c<3;c++) for(let d=0;d<3;d++){const q=W[a][c]*W[b][d]; py[3*c+d]+=q/8; hyx+=hx(q)/8;}
+  return Math.max(0,py.reduce((h,q)=>h+hx(q),0)-hyx)/2; }
+// Swing needed for the target error rate. s0 is the lossless-wire SNR the receiver must be given.
+function reqFrom(p,g0,B,xs,s0){ const n=noiseParts(B,p,0), n0=n.th*n.th+n.shot*n.shot+n.amp*n.amp, disc=g0.delta*g0.delta*g0.v-s0*p.ki*p.ki*g0.alpha*g0.alpha;
+  return {xs,Vreq:disc>0?Math.sqrt(s0*n0/disc):Infinity,kmax:g0.delta*Math.sqrt(g0.v/s0)/g0.alpha}; }
+function reqSwing(p,g0,B,gain){ const xs=Qinv(Math.pow(10,-p.tgt)/g0.factor); return reqFrom(p,g0,B,xs,4*g0.v*xs*xs/(gain*gain)); }
 function evalSys(p,M,power,Rs,refB,withInfo=true){
-  const g0=geom(M,power), B=p.bwFixed?refB:Rs/2, gain=lossGain(Rs,p);
-  const vpp=g0.alpha*p.V, n=noiseParts(B,p,vpp), d=g0.delta*p.V*gain, x=d/(2*n.tot), ser=g0.factor*Qf(x);
-  const rq=reqSwing(p,g0,B,gain), info=withInfo?infoRate(M,x):NaN;
-  return {M,g0,Rs,B,gain,vpp,n,d,x,ser,xs:rq.xs,Vreq:rq.Vreq,kmax:rq.kmax,eps:ser*Rs,info,thr:withInfo?Rs*info:NaN,
-    avgPower:Math.pow(g0.delta*p.V,2)*(M*M-1)/12};
+  const g0=geom(M,power,p.code), B=p.bwFixed?refB:Rs/2, vpp=g0.alpha*p.V, n=noiseParts(B,p,vpp);
+  let gain=lossGain(Rs,p); if(p.ch&&p.ch!=='one'){ const s0=Math.pow(g0.delta*p.V/n.tot,2)*g0.v; gain=Math.sqrt(snrOut(s0,fold(Rs,p.la,p.lb),p.ch)/s0); }   // effective gain after equalising
+  const d=g0.delta*p.V*gain, x=d/(2*n.tot), ser=g0.serF*Qf(x), ber=g0.factor*Qf(x);
+  const xs=Qinv(Math.pow(10,-p.tgt)/g0.factor), rq=reqFrom(p,g0,B,xs,s0For(4*g0.v*xs*xs,Rs,p)), pk=M===3&&p.code==='3b2t', info=withInfo?(pk?infoPair(x):infoRate(M,x)):NaN;
+  return {M,g0,Rs,B,gain,vpp,n,d,x,ser,ber,xs:rq.xs,Vreq:rq.Vreq,kmax:rq.kmax,eps:ser*Rs,info,thr:withInfo?Rs*info:NaN,
+    avgPower:Math.pow(g0.delta*p.V,2)*g0.v};
 }
 function evaluate(p,withInfo=true){
   const Mt=p.Mt||3, bitsT=(Mt===3&&p.code==='3b2t')?1.5:Math.log2(Mt), RsB=p.Rb, RsT=p.rate==='bit'?p.Rb/bitsT:p.Rb, refB=p.Rb/2;
@@ -277,7 +310,7 @@ const CONVS=[['peak','bit'],['peak','sym'],['avg','bit'],['avg','sym']];
 function matrix(p){
   return CONVS.map(([power,rate])=>{ const e=evaluate({...p,power,rate});
     return {power,rate,e,
-      wReq:win(e.b.Vreq,e.t.Vreq,true), wSer:win(e.b.ser,e.t.ser,true), wThr:win(e.b.thr,e.t.thr,false)}; });
+      wReq:win(e.b.Vreq,e.t.Vreq,true), wSer:win(e.b.ber,e.t.ber,true), wThr:win(e.b.thr,e.t.thr,false)}; });
 }
 // Log-ratio of required swings (t over b) for the current convention, used by the verdict map.
 function swingRatio(p){
@@ -299,10 +332,22 @@ function elasticities(p,key){
 
 // Phase 3: supply energy per decision for random equiprobable data, CMOS-style charging.
 // Charging a node from Li up to Lj through a switch from rail Vr draws C*(Lj-Li)*Vr from the supply; discharging draws nothing.
-function dynEnergy(M,C,V,dualRail){ let s=0; const L=k=>k*V/(M-1);
-  for(let i=0;i<M;i++) for(let j=0;j<M;j++){ if(L(j)<=L(i)) continue; const rail=(dualRail&&M===3&&j===1)?V/2:V; s+=C*(L(j)-L(i))*rail; }
-  return s/(M*M); }
-function staticEnergy(M,V,Ist,fclk){ return M===3? Ist*V/fclk/3 : 0; } // ternary gate leaks while holding the middle level (1/3 of the time)
+function dynEnergy(M,C,V,dualRail,P){ P=P||new Array(M).fill(1/M); let s=0; const L=k=>k*V/(M-1);
+  for(let i=0;i<M;i++) for(let j=i+1;j<M;j++){ const rail=(dualRail&&M===3&&j===1)?V/2:V; s+=P[i]*P[j]*C*(L(j)-L(i))*rail; }
+  return s; }
+function staticEnergy(M,V,Ist,fclk,P){ return M===3? Ist*V/fclk*(P?P[1]:1/3) : 0; } // ternary gate leaks while holding the middle level
+
+// Protected bus: 64 data wires + 8 check wires (outer levels only) + 1 resend wire. A distance-4 check covers "is this trit zero?".
+// A4D, A4 = exact number of 4-wire error patterns this check misses (data wires only; all wires).
+const A4D=5064, A4=8405;
+function bus(kind,V,si,ss){ // si = independent noise, ss = noise shared by all wires; returns bit error rate, resend rate, payload bits per wire
+  const tern=kind[0]==='t', chk=kind.endsWith('+'), m=V/(tern?4:2), c=tern?0.625:0.5, N=ss>0?240:0; let e=0, rs=0, wt=0;
+  for(let i=0;i<=N;i++){ const z=N?-12+24*i/N:0, w=N?Math.exp(-z*z/2):1, d=z*ss, Qd=(M,k)=>k*(Qf((M-d)/si)+Qf((M+d)/si)), p=Math.min(1,Qd(m,c)), q=tern?Math.min(1,Qd(V/2,0.5)):p; wt+=w;
+    if(!chk){ e+=w*p*(tern?BER3/1.25:1); continue; }
+    rs+=w*-Math.expm1((tern?64:72)*Math.log1p(-Math.min(p,1-1e-12))+(tern?8*Math.log1p(-Math.min(q,1-1e-12)):0));
+    e+=w*Math.min(0.5,tern?4.4/96*(A4D*p**4+(A4-A4D)*p**3*q):4/64*A4*p**4); }   // 1.1 bit errors per wrong trit
+  e/=wt; rs/=wt; const g=1/Math.max(1e-9,1-rs); return {ber:Math.min(0.5,e*(chk?g:1)),resend:rs,g:chk?g:1,bpw:(chk?(tern?96:64)/73:(tern?1.5:1))/(chk?g:1)}; }
+function busEnergy(kind,V,C,g,dual,est){ const Et=dynEnergy(3,C,V,dual,[3/8,1/4,3/8])+est, Eb=C*V*V/4; return kind==='b'?Eb:kind==='t'?Et/1.5:kind==='b+'?72*Eb/64*g:(64*Et+8*Eb)/96*g; }
 
 // Phase 2: gate transfer curves (normalised to VDD = 1), static noise margins, chain Monte Carlo.
 function gSig(z){return 0.5*(1+Math.tanh(z));}
@@ -360,7 +405,7 @@ const PRESETS=[
   {name:'Typical 0.8 V link',v:{T:300,R:50,Rb:1e9,en:2,I:1e-3,la:0,lb:0,ki:1,V:0.8,tgt:12}}
 ];
 const GROUPS={'c-energy':['cI','cF'],'c-gate':['gb','gt','gN','gX'],'c-chip':['cT','cC','cV','cks'],'c-chip2':['csm','cfb','cft','cN'],'c-phys':['T','R','Rb','en','I'],'c-chan':['la','lb'],'c-sig':['V','ki','tgt'],'c-xl':['NM','N']};
-let chipPred=null, chipDirty=true; const S2={rail:'single',nm:'gap'}; const S3={code:'ideal'}; const S={power:'peak',rate:'bit',Mt:3,bw:'sym',xs:'b',tab:'verdict',live:true}, vals={NM:0.1,N:1e6}, els={};
+let chipPred=null, chipDirty=true; const S2={rail:'single',nm:'gap'}; const S3={code:'3b2t'}; const S={power:'peak',rate:'bit',Mt:3,bw:'sym',ch:'ffe',xs:'b',tab:'verdict',live:true}, vals={NM:0.1,N:1e6}, els={};
 const PN={T:'Temperature',R:'Resistance',Rb:'Bit rate',en:'Amplifier noise',I:'DC current',ki:'Interference',V:'Swing',la:'Skin loss',lb:'Dielectric loss'};
 const $=id=>document.getElementById(id);
 let C={}; function readColors(){const s=getComputedStyle(document.documentElement); for(const n of ['bin','ter','ink','muted','line','soft','bad','ok','panel']) C[n]=s.getPropertyValue('--'+n).trim(); C.mono='ui-monospace,Menlo,Consolas,monospace';}
@@ -372,7 +417,7 @@ function eng(v,unit,dp=3){ if(!isFinite(v)) return '∞ '+unit; if(v===0) return
   for(const [s,x] of [[1e9,'G'],[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p'],[1e-15,'f'],[1e-18,'a']]) if(a>=s*0.9995){let q=(v/s).toPrecision(dp); if(q.includes('e')) q=String(Math.round(v/s)); return q+' '+x+unit;} return v.toExponential(2)+' '+unit;}
 function fmtSER(p){ if(p<1e-300) return '< 1e-300'; if(p>=0.1) return p.toFixed(3); return p.toExponential(2).replace('e-','e−'); }
 function nameT(){return S.Mt===3?'Balanced ternary':'PAM-4';}
-function params(){return {T:vals.T,R:vals.R,Rb:vals.Rb,en:vals.en,I:vals.I,ki:vals.ki/100,V:vals.V,la:vals.la,lb:vals.lb,tgt:vals.tgt,Mt:S.Mt,bwFixed:S.bw==='fixed',power:S.power,rate:S.rate,code:S3.code};}
+function params(){return {T:vals.T,R:vals.R,Rb:vals.Rb,en:vals.en,I:vals.I,ki:vals.ki/100,V:vals.V,la:vals.la,lb:vals.lb,tgt:vals.tgt,Mt:S.Mt,bwFixed:S.bw==='fixed',power:S.power,rate:S.rate,code:S3.code,ch:S.ch};}
 
 // ---------- controls ----------
 function buildControls(){ for(const [gid,keys] of Object.entries(GROUPS)){ const host=$(gid);
@@ -397,13 +442,20 @@ let dirty=true, mapDirty=true, visDirty=true, tDirty=true, lastChange=0, eye={};
 function markAll(){dirty=true;mapDirty=true;visDirty=true;tDirty=true;lastChange=performance.now();}
 function resetMC(){
   par=params(); ev=evaluate(par); mat=matrix(par); elas={b:elasticities(par,'b'),t:elasticities(par,'t')};
-  mc={b:{n:0,e:0,h:new Float64Array(NB)},t:{n:0,e:0,h:new Float64Array(NB)}}; win_={b:[],t:[]};
+  mc={b:{n:0,e:0,nb:0,h:new Float64Array(NB)},t:{n:0,e:0,nb:0,h:new Float64Array(NB)}}; win_={b:[],t:[]};
   for(const k of ['b','t']){const e=ev[k]; e.range=((e.M-1)/2)*e.d+4.5*e.n.tot;}
   eyeReset(); for(let i=0;i<48;i++) pushScope(); renderMatrix(); updateStatic(); dirty=false;
 }
 function levelsOf(e){return Array.from({length:e.M},(_,k)=>(k-(e.M-1)/2)*e.d);}
-function sampleSystem(k){const e=ev[k],M=e.M,i=(Math.random()*M)|0,tx=(i-(M-1)/2)*e.d,rx=tx+e.n.tot*gauss(); let j=Math.round(rx/e.d+(M-1)/2); j=Math.max(0,Math.min(M-1,j)); return {i,tx,rx,err:j!==i};}
-function stepMC(budgetMs){ if(mc.b.n>=900000) return; const t0=performance.now(); while(performance.now()-t0<budgetMs){ for(const k of ['b','t']){const m=mc[k],R=ev[k].range; for(let j=0;j<400;j++){const r=sampleSystem(k); m.n++; if(r.err) m.e++; const bi=Math.floor((r.rx+R)/(2*R)*NB); if(bi>=0&&bi<NB) m.h[bi]++;}} } }
+function pick(P){let u=Math.random(); for(let i=0;i<P.length-1;i++){u-=P[i]; if(u<0) return i;} return P.length-1;}
+const pend={b:null,t:null};   // second trit of the current pair
+function slice(e,i){const M=e.M, tx=(i-(M-1)/2)*e.d, rx=tx+e.n.tot*gauss(); let j=Math.round(rx/e.d+(M-1)/2); j=Math.max(0,Math.min(M-1,j)); return {i,j,tx,rx,err:j!==i};}
+// be = wrong bits, nb = bits sent with this symbol (ideal ternary has no bit table, so it counts symbols)
+function sampleSystem(k){const e=ev[k],M=e.M;
+  if(M===3&&e.g0.isBER){ const q=pend[k]; if(q&&q.e===e){ pend[k]=null; const r=slice(e,q.b); r.be=POP(q.w^UNMAP[3*q.j+r.j]); r.nb=3; return r; }
+    const w=(Math.random()*8)|0, r=slice(e,MAP[w][0]); pend[k]={e,w,b:MAP[w][1],j:r.j}; r.be=0; r.nb=0; return r; }
+  const r=slice(e,(Math.random()*M)|0); r.be=M===4?POP(GRAY4[r.i]^GRAY4[r.j]):+r.err; r.nb=M===4?2:1; return r; }
+function stepMC(budgetMs){ if(mc.b.n>=900000) return; const t0=performance.now(); while(performance.now()-t0<budgetMs){ for(const k of ['b','t']){const m=mc[k],R=ev[k].range; for(let j=0;j<400;j++){const r=sampleSystem(k); m.n++; m.e+=r.be; m.nb+=r.nb; const bi=Math.floor((r.rx+R)/(2*R)*NB); if(bi>=0&&bi<NB) m.h[bi]++;}} } }
 function pushScope(){for(const k of ['b','t']){win_[k].push(sampleSystem(k)); if(win_[k].length>48) win_[k].shift();}}
 
 // ---------- canvas helpers ----------
@@ -444,7 +496,7 @@ function wireMap(){ $('map').addEventListener('click',e=>{const geo=drawMap.geo;
 
 // ---------- loss curve ----------
 function drawLoss(){ const {g,W,H}=fit('lossc'); g.clearRect(0,0,W,H);
-  const Rb=par.Rb, rsT=par.rate==='bit'?Rb/Math.log2(S.Mt):Rb, fB=Rb/2e9, fT=rsT/2e9, fmax=Math.max(fB,fT)*1.25, L=f=>par.la*Math.sqrt(f)+par.lb*f, lmax=Math.max(1,L(fmax))*1.1;
+  const Rb=par.Rb, rsT=par.rate==='bit'?Rb/ev.t.g0.bits:Rb, fB=Rb/2e9, fT=rsT/2e9, fmax=Math.max(fB,fT)*1.25, L=f=>par.la*Math.sqrt(f)+par.lb*f, lmax=Math.max(1,L(fmax))*1.1;
   const X0=54,X1=W-14,Y0=10,Y1=H-38, px=f=>X0+f/fmax*(X1-X0), py=l=>Y0+l/lmax*(Y1-Y0);
   axes(g,X0,X1,Y0,Y1,[0,1,2,3,4].map(i=>[X0+(X1-X0)*i/4,(fmax*i/4).toFixed(fmax<10?1:0)]),[0,1,2,3,4].map(i=>[Y0+(Y1-Y0)*i/4,(lmax*i/4).toFixed(1)]),'frequency, GHz','loss, dB');
   g.beginPath(); for(let i=0;i<=100;i++){const f=fmax*i/100,x=px(f),y=py(L(f)); i?g.lineTo(x,y):g.moveTo(x,y);} g.lineTo(X1,Y0); g.lineTo(X0,Y0); g.closePath(); g.fillStyle=C.soft; g.globalAlpha=0.7; g.fill(); g.globalAlpha=1;
@@ -458,7 +510,7 @@ function drawLoss(){ const {g,W,H}=fit('lossc'); g.clearRect(0,0,W,H);
 // ---------- eye diagram (accumulated density) ----------
 function eyeReset(){ for(const k of ['b','t']) eye[k]={g:new Float32Array(EW*EH),n:0,max:1}; }
 function eyeAdd(k,count){ const e=ev[k]; if(!e) return; const E=eye[k], lv=levelsOf(e), M=e.M, s=e.n.tot, ym=lv[M-1]+3.4*s;
-  for(let n=0;n<count;n++){ const a=lv[(Math.random()*M)|0], b=lv[(Math.random()*M)|0], c=lv[(Math.random()*M)|0]; let py=-1;
+  for(let n=0;n<count;n++){ const P=e.g0.P, a=lv[pick(P)], b=lv[pick(P)], c=lv[pick(P)]; let py=-1;
     for(let x=0;x<EW;x++){ const t2=x/(EW-1)*2, u=t2<1?t2:t2-1, sm=0.5-0.5*Math.cos(Math.PI*u), clean=t2<1?a+(b-a)*sm:b+(c-b)*sm, v=clean+s*gauss(), y=Math.round((0.5-v/(2*ym))*(EH-1));
       if(y>=0&&y<EH){ const idx=y*EW+x; const val=++E.g[idx]; if(val>E.max) E.max=val; } } E.n++; } }
 const eyeCv={}, LUT=new Float32Array(256); for(let i=0;i<256;i++) LUT[i]=Math.pow(i/255,0.5);
@@ -479,16 +531,16 @@ function drawScope(id,k,color){ const {g,W,H}=fit(id); g.clearRect(0,0,W,H); con
   w.forEach((s,i)=>{const x=8+(i+0.5)*dx,y=yy(s.rx); g.fillStyle=color; g.beginPath(); g.arc(x,y,2.4,0,7); g.fill(); if(s.err){g.strokeStyle=C.bad; g.lineWidth=2; g.beginPath(); g.arc(x,y,6,0,7); g.stroke();}}); }
 function gpdf(x,m,s){const z=(x-m)/s; return Math.exp(-0.5*z*z)/(s*Math.sqrt(2*Math.PI));}
 function drawHist(id,k,color){ const {g,W,H}=fit(id); g.clearRect(0,0,W,H); const e=ev[k], m=mc[k], R=e.range, lv=levelsOf(e), s=e.n.tot, bw=2*R/NB, dens=new Float64Array(NB), tp=new Float64Array(NB); let mx=1e-30;
-  for(let i=0;i<NB;i++){dens[i]=m.n?m.h[i]/m.n/bw:0; const x=-R+(i+0.5)*bw; tp[i]=lv.reduce((a,l)=>a+gpdf(x,l,s)/lv.length,0); mx=Math.max(mx,dens[i],tp[i]);}
+  for(let i=0;i<NB;i++){dens[i]=m.n?m.h[i]/m.n/bw:0; const x=-R+(i+0.5)*bw; tp[i]=lv.reduce((a,l,q)=>a+gpdf(x,l,s)*e.g0.P[q],0); mx=Math.max(mx,dens[i],tp[i]);}
   const px=x=>(x+R)/(2*R)*(W-8)+4, py=d=>H-18-(d/mx)*(H-30); g.fillStyle=color; g.globalAlpha=0.45; for(let i=0;i<NB;i++){const x0=px(-R+i*bw),x1=px(-R+(i+1)*bw); g.fillRect(x0,py(dens[i]),Math.max(1,x1-x0-1),H-18-py(dens[i]));} g.globalAlpha=1;
   g.strokeStyle=C.ink; g.lineWidth=1.4; g.beginPath(); for(let i=0;i<NB;i++){const x=px(-R+(i+0.5)*bw),y=py(tp[i]); i?g.lineTo(x,y):g.moveTo(x,y);} g.stroke();
   g.setLineDash([5,4]); g.strokeStyle=C.bad; for(let j=0;j<lv.length-1;j++){const t=(lv[j]+lv[j+1])/2; g.beginPath();g.moveTo(px(t),4);g.lineTo(px(t),H-18);g.stroke();} g.setLineDash([]);
   g.fillStyle=C.muted; g.font='11px '+C.mono; g.fillText(eng(-R,'V',2),4,H-4); const t=eng(R,'V',2); g.fillText(t,W-4-g.measureText(t).width,H-4); }
 function drawCurve(){ const {g,W,H}=fit('curve'); g.clearRect(0,0,W,H); const X0=68,X1=W-14,Y0=10,Y1=H-38,ymin=-18, px=s=>X0+(Math.log10(s)+1)/2*(X1-X0), py=lg=>Y0+(0-Math.max(lg,ymin))/(0-ymin)*(Y1-Y0);
   const yt=[]; for(let e=0;e>=ymin;e-=3) yt.push([py(e),'1e'+(e===0?'0':String(e).replace('-','−'))]); const xt=[0.1,0.2,0.5,1,2,5,10].map(s=>[px(s),s+'×']);
-  axes(g,X0,X1,Y0,Y1,xt,yt,'total noise relative to now','symbol error rate'); g.strokeStyle=C.line; for(const [x] of xt){g.beginPath();g.moveTo(x,Y0);g.lineTo(x,Y1);g.stroke();}
+  axes(g,X0,X1,Y0,Y1,xt,yt,'total noise relative to now','bit error rate'); g.strokeStyle=C.line; for(const [x] of xt){g.beginPath();g.moveTo(x,Y0);g.lineTo(x,Y1);g.stroke();}
   for(const [k,color] of [['b',C.bin],['t',C.ter]]){const e=ev[k]; g.strokeStyle=color; g.lineWidth=2.4; g.beginPath(); let pen=false; for(let i=0;i<=140;i++){const s=Math.pow(10,-1+2*i/140), ser=e.g0.factor*Qf(e.x/s); if(!(ser>1e-18)){pen=false;continue;} const x=px(s),y=py(Math.log10(ser)); if(pen) g.lineTo(x,y); else {g.moveTo(x,y);pen=true;}} g.stroke();
-    const lg=e.ser>0?Math.log10(e.ser):ymin; if(lg<ymin){ g.fillStyle=color; g.font='11px '+C.mono; g.fillText((k==='b'?'binary':'other')+' below 1e−18', px(1)+8, Y1-6-(k==='b'?0:14)); } g.fillStyle=color; g.beginPath(); g.arc(px(1),py(lg),6,0,7); g.fill(); g.fillStyle=C.panel; g.beginPath(); g.arc(px(1),py(lg),2.5,0,7); g.fill();}
+    const lg=e.ber>0?Math.log10(e.ber):ymin; if(lg<ymin){ g.fillStyle=color; g.font='11px '+C.mono; g.fillText((k==='b'?'binary':'other')+' below 1e−18', px(1)+8, Y1-6-(k==='b'?0:14)); } g.fillStyle=color; g.beginPath(); g.arc(px(1),py(lg),6,0,7); g.fill(); g.fillStyle=C.panel; g.beginPath(); g.arc(px(1),py(lg),2.5,0,7); g.fill();}
   g.setLineDash([6,4]); g.strokeStyle=C.ink; g.lineWidth=1.2; const yt0=py(-par.tgt); g.beginPath(); g.moveTo(X0,yt0); g.lineTo(X1,yt0); g.stroke(); g.setLineDash([]); g.fillStyle=C.ink; g.font='11px '+C.mono; g.fillText('target',X1-44,yt0-5); }
 
 // ---------- verdict table ----------
@@ -499,7 +551,7 @@ function renderMatrix(){ let html='';
     else{ const w=r.wReq, ratio=(isFinite(r.e.b.Vreq)&&isFinite(r.e.t.Vreq))?` <span class="sep">(${(r.e.t.Vreq/r.e.b.Vreq).toFixed(2)}× binary)</span>`:''; let res='';
       if(w==='tie') res='<div class="res">Neither can reach the target.</div>'; else if(preds[i]!==null) res=preds[i]===w?`<div class="res ok">You predicted ${who(preds[i])}. Correct.</div>`:`<div class="res bad">You predicted ${who(preds[i])}. ${who(w)} needs less.</div>`;
       hl=`<span class="${w==='b'?'wb':''}">${eng(r.e.b.Vreq,'V',3)}</span><span class="sep"> vs </span><span class="${w==='t'?'wt':''}">${eng(r.e.t.Vreq,'V',3)}</span>${ratio}${res}`; }
-    html+=`<tr><th scope="row">${lab}</th><td class="hl">${hl}</td><td class="mono"><span class="${r.wSer==='b'?'wb':''}">${fmtSER(r.e.b.ser)}</span><span class="sep"> vs </span><span class="${r.wSer==='t'?'wt':''}">${fmtSER(r.e.t.ser)}</span></td><td class="mono"><span class="${r.wThr==='b'?'wb':''}">${eng(r.e.b.thr,'bit/s',3)}</span><span class="sep"> vs </span><span class="${r.wThr==='t'?'wt':''}">${eng(r.e.t.thr,'bit/s',3)}</span></td></tr>`; });
+    html+=`<tr><th scope="row">${lab}</th><td class="hl">${hl}</td><td class="mono"><span class="${r.wSer==='b'?'wb':''}">${fmtSER(r.e.b.ber)}</span><span class="sep"> vs </span><span class="${r.wSer==='t'?'wt':''}">${fmtSER(r.e.t.ber)}</span></td><td class="mono"><span class="${r.wThr==='b'?'wb':''}">${eng(r.e.b.thr,'bit/s',3)}</span><span class="sep"> vs </span><span class="${r.wThr==='t'?'wt':''}">${eng(r.e.t.thr,'bit/s',3)}</span></td></tr>`; });
   $('vbody').innerHTML=html;
   const all=mat.every((r,i)=>reveal||preds[i]!==null), sum=$('vsum'); if(!all){sum.hidden=true;return;}
   const ws=mat.map(r=>r.wReq), nb=ws.filter(w=>w==='b').length, nt=ws.filter(w=>w==='t').length, nn=ws.filter(w=>w==='tie').length; let txt;
@@ -517,24 +569,25 @@ function totSq(n){return n.th**2+n.shot**2+n.amp**2+n.int**2;}
 function barHTML(n){const t=totSq(n); return ['th','shot','amp','int'].map(k=>`<i style="width:${(100*n[k]**2/t).toFixed(2)}%;background:${COLS[k]}"></i>`).join('');}
 function ntHTML(n){const t=totSq(n); return ['th','shot','amp','int'].map(k=>`<tr><td><i style="background:${COLS[k]}"></i>${NAMES[k]}</td><td>${eng(n[k],'V',2)}</td><td>${(100*n[k]**2/t).toFixed(1)}%</td></tr>`).join('');}
 function elHTML(el){return Object.entries(el).filter(([k,v])=>Math.abs(v)>0.005).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,5).map(([k,v])=>{const w=Math.min(50,Math.abs(v)*50),p=v>=0; return `<span>${PN[k]}</span><span class="tr"><i style="${p?'left':'right'}:50%;width:${w}%;background:${p?'var(--ok)':'var(--bad)'}"></i></span><span class="v">${v>=0?'+':''}${v.toFixed(2)}</span>`;}).join('');}
+function t0bits(){return +ev.t.g0.bits.toFixed(3);}
 function updateStatic(){ const tgt=Math.pow(10,-par.tgt);
-  $('t-name').textContent=nameT(); $('fx-tn').textContent=nameT(); $('st-tn').textContent=nameT(); $('lg-tt').textContent=nameT(); $('t-sub').textContent=`${S.Mt} levels, ${Math.log2(S.Mt).toFixed(3)} bits per symbol`; $('eye-tc').textContent=`${nameT()}: ${S.Mt-1} smaller eyes stacked`;
-  for(const k of ['b','t']){ const e=ev[k], ok=e.ser<=tgt; $(k+'-ser').textContent=fmtSER(e.ser); $('st-'+k).textContent=fmtSER(e.ser); for(const id of ['sp-'+k]){const p=$(id); p.className='pill '+(ok?'ok':'bad'); p.textContent=ok?'meets target':'misses target';}
+  $('t-name').textContent=nameT(); $('fx-tn').textContent=nameT(); $('st-tn').textContent=nameT(); $('lg-tt').textContent=nameT(); $('t-sub').textContent=`${S.Mt} levels, ${t0bits()} bits per symbol`; $('eye-tc').textContent=`${nameT()}: ${S.Mt-1} smaller eyes stacked`;
+  for(const k of ['b','t']){ const e=ev[k], ok=e.ber<=tgt; $(k+'-ser').textContent=fmtSER(e.ber); $(k+'-lab').textContent=e.g0.isBER?'Bit error rate (theory)':'Symbol error rate (theory; no bit table exists)'; $('st-'+k).textContent=fmtSER(e.ber); for(const id of ['sp-'+k]){const p=$(id); p.className='pill '+(ok?'ok':'bad'); p.textContent=ok?'meets target':'misses target';}
     $(k+'-sigma').textContent=eng(e.n.tot,'V',3); $(k+'-margin').textContent=e.x.toFixed(2)+' σ'; $(k+'-gain').textContent=(20*Math.log10(e.gain)).toFixed(1)+' dB'; $(k+'-thr').textContent=eng(e.thr,'bit/s',3); $(k+'-bw').textContent=eng(e.B,'Hz',3); }
   const b=ev.b,t=ev.t,db=dominant(b.n),dt=dominant(t.n), share=(n,k)=>Math.round(100*n[k]**2/totSq(n));
-  const fixText=e=>{const dom=dominant(e.n),ok=e.ser<=tgt; let s=`Biggest noise source: <strong>${NAMES[dom]}</strong> (${share(e.n,dom)}% of noise power).`;
+  const fixText=e=>{const dom=dominant(e.n),ok=e.ber<=tgt; let s=`Biggest noise source: <strong>${NAMES[dom]}</strong> (${share(e.n,dom)}% of noise power).`;
     if(!isFinite(e.Vreq)) s+=`<br><strong>No swing is enough.</strong> Interference grows with the signal and loss shrinks it, so interference sets a floor. Keep it under ${(100*e.kmax).toFixed(2)}% of swing; it is ${(par.ki*100).toFixed(2)}% now.`;
     else s+=`<br>Needs at least <strong class="mono">${eng(e.Vreq,'V',3)}</strong> swing; you have <span class="mono">${eng(par.V,'V',3)}</span>. ${ok?'You are above that.':'Raise the swing or cut the noise.'}<br>Interference ceiling at any swing: ${(100*e.kmax).toFixed(2)}%.`; return s;};
   $('fix-b').innerHTML=fixText(b); $('fix-t').innerHTML=fixText(t); $('bar-b').innerHTML=barHTML(b.n); $('bar-t').innerHTML=barHTML(t.n); $('nt-b').innerHTML=ntHTML(b.n); $('nt-t').innerHTML=ntHTML(t.n); $('el-b').innerHTML=elHTML(elas.b); $('el-t').innerHTML=elHTML(elas.t);
-  let head; if(b.ser<=tgt&&t.ser<=tgt) head='Both systems meet the target. Lower the swing or raise the noise to find where each breaks.';
+  let head; if(b.ber<=tgt&&t.ber<=tgt) head='Both systems meet the target. Lower the swing or raise the noise to find where each breaks.';
   else if(db==='int'&&dt==='int') head='The main issue is interference that scales with the signal, so more swing will not rescue either system. Reduce coupling.';
   else if(db==='int'||dt==='int') head='Interference is a main issue for at least one system. Check whether more swing helps or only a coupling fix does.';
   else head='The noise does not scale with the signal here, so more swing or less bandwidth, resistance or temperature will help.';
   if(isFinite(b.Vreq)&&isFinite(t.Vreq)) head+=` To hit the target ${nameT()} needs ${(t.Vreq/b.Vreq).toFixed(2)}× the swing binary needs under these rules.`; $('fix-head').textContent=head;
   const w=[]; if(par.I*par.R>par.V) w.push(`The DC drop I×R = ${eng(par.I*par.R,'V',2)} is larger than the swing, so the shot-noise setting is not physically consistent. Lower the current or resistance.`);
   if(t.g0.alpha>1.001) w.push(`Under equal average power the ${nameT()} signal swings ${(t.g0.alpha*par.V*1e3).toFixed(1)} mV peak to peak, more than binary.`); const wb=$('warn'); wb.hidden=!w.length; wb.innerHTML=w.join('<br>'); }
-function updateMeasured(){ for(const k of ['b','t']){const m=mc[k],e=ev[k]; let s='-'; if(m.n){const cnt=m.n>=1e6?(m.n/1e6).toFixed(1)+'M':Math.round(m.n/1e3)+'k';
-  if(m.e){const meas=m.e/m.n; s=meas.toExponential(2).replace('e-','e−')+' ('+m.e+' in '+cnt+')'; if(m.e>=20){const z=(meas-e.ser)/Math.sqrt(e.ser*(1-e.ser)/m.n); s+=' z='+z.toFixed(1);}} else s='0 in '+cnt;} $(k+'-meas').textContent=s;} }
+function updateMeasured(){ for(const k of ['b','t']){const m=mc[k],e=ev[k]; let s='-'; if(m.nb){const cnt=m.nb>=1e6?(m.nb/1e6).toFixed(1)+'M':Math.round(m.nb/1e3)+'k';
+  if(m.e){const meas=m.e/m.nb; s=meas.toExponential(2).replace('e-','e−')+' ('+m.e+' in '+cnt+')'; if(m.e>=20){const z=(meas-e.ber)/Math.sqrt(1.1*e.ber*(1-e.ber)/m.nb); s+=' z='+z.toFixed(1);}} else s='0 in '+cnt;} $(k+'-meas').textContent=s;} }
 function updateTranslator(){ const e=ev[S.xs], sig=e.n.tot, x=vals.NM/sig, p=Qf(x), tgt=Math.pow(10,-par.tgt); $('x-sigma').textContent=eng(sig,'V',3); $('x-x').textContent=x.toFixed(2)+' σ'; $('x-p').textContent=fmtSER(p);
   const f=chainFail(p,vals.N); $('x-fail').textContent=f<1e-300?'< 1e-300':(f>=0.1?f.toFixed(3):f.toExponential(2).replace('e-','e−'));
   $('x-nmax').textContent=p<=0?'unlimited':(()=>{const n=Math.log1p(-tgt)/Math.log1p(-p); return n>=1e15?'> 1e15':(n<1?'< 1':n.toExponential(2).replace('e+','e'));})(); tDirty=false; }
@@ -546,6 +599,12 @@ function runChecksAsync(done){ const out=[], add=(name,ok)=>out.push({name,ok}),
   add('Energy model: binary C·V²/4, ternary 2/9 (one rail) and 7/36 (two rails) per decision',Math.abs(dynEnergy(2,1,1,false)-0.25)<1e-12&&Math.abs(dynEnergy(3,1,1,false)-2/9)<1e-12&&Math.abs(dynEnergy(3,1,1,true)-7/36)<1e-12);
   { const x=7.0345, N=20000; let acc=0; for(let i=0;i<N;i++){ const n=x+gauss(); if(n>x) acc+=Math.exp(-x*n+x*x/2); } const est=acc/N; add('Low error rates: importance sampling gives Q(7.03) = 1e-12 (found '+est.toExponential(2)+')',Math.abs(est/Qf(x)-1)<0.05); }
   add('On-chip thermal noise √(kT/C) at 300 K, 1 fF is 2.035 mV',close(Math.sqrt(KB*300/1e-15),2.0352e-3,1e-3));
+  add('3-bit table: every pair is distinct and one-level errors cost 22/24 bit errors',new Set(MAP.map(([a,b])=>3*a+b)).size===8&&close(BER3,22/24,1e-12));
+  { const kt=(M,code)=>{const g=geom(M,'peak',code), x=Qinv(1e-12/g.factor); return dynEnergy(M,1,1,false,g.P)/g.bits*Math.pow(2*(M-1)*x,2);}, a=kt(2), b=kt(3,'3b2t'); add('Gate energy at 1e-12, independently reproduced: 49.48 and 123.28 kT per bit (found '+a.toFixed(2)+', '+b.toFixed(2)+')',Math.abs(a-49.48)<0.02&&Math.abs(b-123.28)<0.03); }
+  { const q={T:300,R:50,Rb:56e9,en:2,I:1e-4,la:2,lb:0.3,ki:0.003,V:0.046,tgt:12,Mt:3,power:'peak',rate:'bit',code:'3b2t'}, rt=o=>{const e=evaluate({...q,...o},false); return e.t.Vreq/e.b.Vreq;}, nl=['one','ffe','dfe'].map(ch=>rt({ch,la:0,lb:0})), v=['one','ffe','dfe'].map(ch=>rt({ch}));
+    add('Wire models agree when the wire has no loss ('+nl.map(z=>z.toFixed(3)).join(', ')+')',close(nl[1],nl[0],0.002)&&close(nl[2],nl[0],0.002));
+    add('Full wire model matches the reference code: 0.97, 1.07, 1.22 (found '+v.map(z=>z.toFixed(2)).join(', ')+')',Math.abs(v[0]-0.97)<0.01&&Math.abs(v[1]-1.07)<0.01&&Math.abs(v[2]-1.22)<0.01); }
+  { const o=bus('t+',2*7.0345,1,0), b=bus('b',2*7.0345,1,0); add('Protected ternary bus returns to binary\'s error rate at equal voltage ('+o.ber.toExponential(1)+' vs '+b.ber.toExponential(1)+')',o.ber/b.ber<1.6&&o.ber/b.ber>0.6); }
   add('Johnson noise of 50 Ω at 300 K over 1 GHz is 28.8 µV',close(Math.sqrt(4*KB*300*50*1e9),2.8786e-5,2e-3));
   let pw=true; for(const M of [2,3,4]){const g=geom(M,'avg'); if(!close(g.delta*g.delta*(M*M-1)/12,0.25,1e-9)) pw=false;} add('Equal-average-power geometry gives every system the power of binary ±V/2',pw);
   add('Information rate: 2 levels equals 1 − H2(Q); approaches log2(M) at large margin',close(infoRate(2,3),1-(()=>{const p=Qf(3);return -(p*Math.log2(p)+(1-p)*Math.log2(1-p));})(),1e-9)&&close(infoRate(3,20),Math.log2(3),1e-9)&&close(infoRate(4,20),2,1e-9));
@@ -559,20 +618,26 @@ function runChecksAsync(done){ const out=[], add=(name,ok)=>out.push({name,ok}),
     const z=(err/N-e.ser)/Math.sqrt(e.ser*(1-e.ser)/N); det.push('M='+M+' z='+z.toFixed(1)); if(Math.abs(z)>4.5) ok=false; setTimeout(step,0); };
   setTimeout(step,0); }
 function showChecks(){ runChecksAsync(out=>{checks=out; const n=out.filter(c=>c.ok).length, bd=$('chk-badge'); bd.textContent=n+' of '+out.length+' checks passed'; bd.className='badge '+(n===out.length?'ok':'bad'); $('chk-list').innerHTML=out.map(c=>`<li class="${c.ok?'':'f'}">${c.ok?'Pass':'Fail'}: ${c.name}</li>`).join('');}); }
-function record(){ const res={}; for(const k of ['b','t']){const e=ev[k]; res[k]={levels:e.M,symbolRate:e.Rs,noiseBandwidth:e.B,channelGainDb:20*Math.log10(e.gain),sigma:e.n,marginSigma:e.x,symbolErrorRate:e.ser,requiredSwingV:isFinite(e.Vreq)?e.Vreq:null,interferenceCeiling:e.kmax,infoThroughput:e.thr,measured:{symbols:mc[k].n,errors:mc[k].e}};}
-  return {tool:'Ternary Noise Lab',modelVersion:'0.5',onChip:{inputs:{T:vals.cT,C:vals.cC,VDD:vals.cV,supplyPct:vals.cks,mismatch:vals.csm,qualBinary:vals.cfb,qualTernary:vals.cft,bits:vals.cN},binary:chipSys(2,vals.cV,vals.cfb),ternary:chipSys(3,vals.cV,vals.cft),prediction:chipPred,rail:S2.rail,marginMode:S2.nm,staticCurrent:vals.cI,clock:vals.cF},time:new Date().toISOString(),inputs:{...par,interferencePercent:vals.ki},cardRules:{power:S.power,rate:S.rate,ternaryCoding:S3.code},results:res,
+function record(){ const res={}; for(const k of ['b','t']){const e=ev[k]; res[k]={levels:e.M,symbolRate:e.Rs,noiseBandwidth:e.B,channelGainDb:20*Math.log10(e.gain),sigma:e.n,marginSigma:e.x,symbolErrorRate:e.ser,bitErrorRate:e.g0.isBER?e.ber:null,requiredSwingV:isFinite(e.Vreq)?e.Vreq:null,interferenceCeiling:e.kmax,infoThroughput:e.thr,measured:{bits:mc[k].nb,bitErrors:mc[k].e}};}
+  return {tool:'Ternary Noise Lab',modelVersion:'0.6',onChip:{inputs:{T:vals.cT,C:vals.cC,VDD:vals.cV,supplyPct:vals.cks,mismatch:vals.csm,qualBinary:vals.cfb,qualTernary:vals.cft,bits:vals.cN},binary:chipSys(2,vals.cV,vals.cfb),ternary:chipSys(3,vals.cV,vals.cft),prediction:chipPred,rail:S2.rail,marginMode:S2.nm,staticCurrent:vals.cI,clock:vals.cF},time:new Date().toISOString(),inputs:{...par,interferencePercent:vals.ki},cardRules:{power:S.power,rate:S.rate,ternaryCoding:S3.code,wireModel:S.ch},results:res,
     ruleTable:mat.map(r=>({power:r.power,rate:r.rate,requiredSwingBinary:isFinite(r.e.b.Vreq)?r.e.b.Vreq:null,requiredSwingOther:isFinite(r.e.t.Vreq)?r.e.t.Vreq:null,winnerSwing:r.wReq,winnerErrorRate:r.wSer,winnerThroughput:r.wThr})),predictions:preds,checks:checks?checks.map(c=>({name:c.name,pass:c.ok})):null}; }
 function wireRecord(){ $('rec-btn').addEventListener('click',async()=>{const txt=JSON.stringify(record(),null,2),ta=$('rec'); ta.value=txt; ta.hidden=false; ta.focus(); ta.select(); let ok=false; try{await navigator.clipboard.writeText(txt); ok=true;}catch(e){} $('rec-note').textContent=ok?'Copied. Paste it into your experiment log.':'Select all and copy from the box below.';}); }
 
 function wireLive(){ $('live').addEventListener('click',()=>{S.live=!S.live; $('live').textContent='Live: '+(S.live?'on':'off'); $('live').setAttribute('aria-pressed',String(S.live)); visDirty=true;}); }
 if(matchMedia('(max-width:920px)').matches) document.querySelectorAll('details.grp').forEach((d,i)=>{if(i>0) d.open=false;});
 // ---------- on-chip logic ----------
-function chipSys(M,V,q){ const C=vals.cC,T=vals.cT, th=Math.sqrt(KB*T/C), sup=vals.cks/100*V, mm=vals.csm, s=Math.sqrt(th*th+sup*sup+mm*mm), nm=(S2.nm==='snm'?q/100:1)*V/(2*(M-1)), bits=Math.log2(M), pd=2*(M-1)/M*Qf(nm/s);
-  return {M,V,th,sup,mm,s,nm,x:nm/s,bits,pd,pb:pd/bits,Edyn:dynEnergy(M,C,V,S2.rail==='dual'),Est:staticEnergy(M,V,vals.cI,vals.cF),get Eb(){return (this.Edyn+this.Est)/bits;},dec:vals.cN/bits}; }
+function chipSys(M,V,q){ const C=vals.cC,T=vals.cT, th=Math.sqrt(KB*T/C), sup=vals.cks/100*V, mm=vals.csm, s=Math.sqrt(th*th+sup*sup+mm*mm), nm=(S2.nm==='snm'?q/100:1)*V/(2*(M-1)), g0=geom(M,'peak',S3.code), bits=g0.bits, pd=g0.serF*Qf(nm/s);
+  const bad=(nm-3.09*mm)/Math.sqrt(th*th+sup*sup);   // a 1-in-1,000 gate: its mismatch is a fixed loss of margin, not noise
+  return {M,V,th,sup,mm,s,nm,x:nm/s,bits,pd,pb:g0.factor*Qf(nm/s),isBER:g0.isBER,pbad:bad>0?g0.factor*Qf(bad):Math.min(1,g0.factor*Qf(bad)),Edyn:dynEnergy(M,C,V,S2.rail==='dual',g0.P),Est:staticEnergy(M,V,vals.cI,vals.cF,g0.P),get Eb(){return (this.Edyn+this.Est)/bits;},dec:vals.cN/bits}; }
+function updateBus(){ const V=vals.cV, kT=KB*vals.cT, si=Math.sqrt(KB*vals.cT/vals.cC+vals.csm**2), ss=vals.cks/100*V, r=ss/si, st=staticEnergy(3,V,vals.cI,vals.cF,[3/8,1/4,3/8]);
+  const row=(k,n,cl)=>{const o=bus(k,V,si,ss); return `<tr><th scope="row" class="${cl}">${n}</th><td class="mono">${fmtSER(o.ber)}</td><td class="mono">${fkT(busEnergy(k,V,vals.cC,o.g,S2.rail==='dual',st)/kT)}</td><td class="mono">${o.bpw.toFixed(2)}</td><td class="mono">${k.endsWith('+')?(100*o.resend).toPrecision(2)+'%':'none'}</td></tr>`;};
+  $('bus-tb').innerHTML=row('b','Binary','wb')+row('t','Ternary','wt')+row('b+','Binary + check','wb')+row('t+','Ternary + check','wt');
+  const dual=S2.rail==='dual', lim=dual?0.50:0.43, rl=dual?'two supply rails':'one supply rail';   // limits at bit error rate 1e-12 to 1e-20, switching energy only
+  $('bus-r').innerHTML=`Shared noise ÷ independent noise: <strong>${r.toFixed(2)}</strong>. ${r<=lim?`With ${rl}, the check keeps its energy advantage over plain binary at the same reliability while this stays below about ${lim.toFixed(2)}.`:`With ${rl}, the check loses its energy advantage above about ${lim.toFixed(2)}, because four wires often fail together. Cancel supply noise first.`} The limit is about 0.43 with one rail and 0.50 with two, for bit error rates of 1e-12 to 1e-20, counting switching energy only.`; }
 function chipAt(M,Eb,q){ let lo=1e-4,hi=10; if(chipSys(M,lo,q).Eb>Eb) return chipSys(M,lo,q); for(let i=0;i<60;i++){const m=Math.sqrt(lo*hi); if(chipSys(M,m,q).Eb>Eb) hi=m; else lo=m;} return chipSys(M,Math.sqrt(lo*hi),q); }
 function fkT(v){return v>=1e4?v.toExponential(2).replace('e+','e'):(v>=100?String(Math.round(v)):v.toPrecision(3));}
-function updateChip(){ const kT=KB*vals.cT, b=chipSys(2,vals.cV,vals.cfb), t=chipSys(3,vals.cV,vals.cft);
-  const row=(e)=>`<dt>Noise margin</dt><dd>${eng(e.nm,'V',3)}</dd><dt>Margin in σ</dt><dd>${e.x.toFixed(2)} σ</dd><dt>Errors per decision</dt><dd>${fmtSER(e.pd)}</dd><dt>Errors per bit</dt><dd>${fmtSER(e.pb)}</dd><dt>Energy per bit</dt><dd>${fkT(e.Eb/kT)} kT</dd><dt>of which static</dt><dd>${(100*e.Est/(e.Edyn+e.Est)).toFixed(1)}%</dd><dt>Decisions for the information</dt><dd>${e.dec.toExponential(2).replace('e+','e')}</dd><dt>Chance any decision fails</dt><dd>${fmtSER(chainFail(e.pd,e.dec))}</dd>`;
+function updateChip(){ updateBus(); const kT=KB*vals.cT, b=chipSys(2,vals.cV,vals.cfb), t=chipSys(3,vals.cV,vals.cft);
+  const row=(e)=>`<dt>Noise margin</dt><dd>${eng(e.nm,'V',3)}</dd><dt>Margin in σ</dt><dd>${e.x.toFixed(2)} σ</dd><dt>Errors per decision</dt><dd>${fmtSER(e.pd)}</dd><dt>${e.isBER?'Bit error rate':'Symbol errors per symbol'}</dt><dd>${fmtSER(e.pb)}</dd><dt>Same, one gate in 1,000 is worse than</dt><dd>${fmtSER(e.pbad)}</dd><dt>Energy per bit</dt><dd>${fkT(e.Eb/kT)} kT</dd><dt>of which static</dt><dd>${(100*e.Est/(e.Edyn+e.Est)).toFixed(1)}%</dd><dt>Decisions for the information</dt><dd>${e.dec.toExponential(2).replace('e+','e')}</dd><dt>Chance any decision fails</dt><dd>${fmtSER(chainFail(e.pd,e.dec))}</dd>`;
   $('cb').innerHTML=row(b); $('ct').innerHTML=row(t);
   const n={th:b.th,shot:0,amp:b.mm,int:b.sup}, tot=b.th**2+b.mm**2+b.sup**2;
   $('chip-bar').innerHTML=[['th',b.th],['amp',b.mm],['int',b.sup]].map(([k,v])=>`<i style="width:${(100*v*v/tot).toFixed(2)}%;background:${COLS[k]}"></i>`).join('');
@@ -612,7 +677,7 @@ function runChainMC(){ if(mcBusy) return; mcBusy=true; const I=gateInfo(), X=val
   setTimeout(step,0); }
 function wireChip(){ $('o-nm').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; S2.nm=b.dataset.v; [...$('o-nm').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b))); chipDirty=true; visDirty=true;}); $('o-rail').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; S2.rail=b.dataset.v; [...$('o-rail').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b))); chipDirty=true;}); $('mc-run').addEventListener('click',runChainMC); $('chip-gate').addEventListener('click',e=>{const b=e.target.closest('button[data-v]'); if(!b) return; chipPred=b.dataset.v; $('chip-gate').hidden=true; $('chip-res').hidden=false; chipDirty=true; visDirty=true; for(const k in DIM) delete DIM[k];}); }
 // ---------- loop ----------
-buildControls(); buildPresets(); wireSeg('o-power','power'); wireSeg('o-rate','rate'); wireSeg('o-mt','Mt',v=>+v); wireSeg('o-bw','bw'); wireSeg('o-xs','xs'); wireTabs(); wireChip(); $('o-code').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; S3.code=b.dataset.v; [...$('o-code').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b))); markAll(); clearPreset();}); wireLive(); wireMatrix(); wireMap(); wireRecord();
+buildControls(); buildPresets(); wireSeg('o-power','power'); wireSeg('o-rate','rate'); wireSeg('o-mt','Mt',v=>+v); wireSeg('o-bw','bw'); wireSeg('o-ch','ch'); wireSeg('o-xs','xs'); wireTabs(); wireChip(); $('o-code').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; S3.code=b.dataset.v; [...$('o-code').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b))); chipDirty=true; markAll(); clearPreset();}); wireLive(); wireMatrix(); wireMap(); wireRecord();
 setVals({...PRESETS[0].v,NM:0.1,N:1e6,cI:1e-12,cF:1e9,gb:20,gt:40,gN:10,gX:1,cT:300,cC:1e-15,cV:0.3,cks:2,csm:0.02,cfb:85,cft:59,cN:1e12}); document.querySelector('#presets button').setAttribute('aria-pressed','true');
 let lastScope=0,lastEye=0,lastText=0;
 function frame(ts){ if(document.hidden){requestAnimationFrame(frame);return;}
